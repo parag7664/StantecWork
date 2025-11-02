@@ -1,0 +1,165 @@
+Slide 1: 
+CouchDB is a document-oriented database and within each document fields are stored as key-value maps. Fields can be either a simple key/value pair, list, or map.
+Each document that is stored in the database is given a document-level unique identifier (_id) as well as a revision (_rev) number for each change that is made and saved to the database.
+
+
+
+
+
+
+
+
+
+
+_Changes API
+-- feed parameter
+Changes Feeds
+Polling
+By default all changes are immediately returned within the JSON body:
+
+GET /somedatabase/_changes HTTP/1.1
+{"results":[
+{"seq":1,"id":"fresh","changes":[{"rev":"1-967a00dff5e02add41819138abb3284d"}]},
+{"seq":3,"id":"updated","changes":[{"rev":"2-7051cbe5c8faecd085a3fa619e6e6337"}]},
+{"seq":5,"id":"deleted","changes":[{"rev":"2-eec205a9d413992850a6e32678485900"}],"deleted":true}
+],
+"last_seq":5}
+results is the list of changes in sequential order. New and changed documents only differ in the value of the rev; deleted documents include the "deleted": true attribute. (In the style=all_docs mode, deleted applies only to the current/winning revision. The other revisions listed might be deleted even if there is no deleted property; you have to GET them individually to make sure.)
+
+last_seq is the sequence number of the last update returned. (Currently it will always be the same as the seq of the last item in results.)
+
+Sending a since param in the query string skips all changes up to and including the given sequence number:
+
+GET /somedatabase/_changes?since=3 HTTP/1.1
+The return structure for normal and longpoll modes is a JSON array of changes objects, and the last update sequence number.
+
+In the return format for continuous mode, the server sends a CRLF (carriage-return, linefeed) delimited line for each change. Each line contains the JSON object described above.
+
+You can also request the full contents of each document change (instead of just the change notification) by using the include_docs parameter.
+
+{
+    "last_seq": 5
+    "results": [
+        {
+            "changes": [
+                {
+                    "rev": "2-eec205a9d413992850a6e32678485900"
+                }
+            ],
+            "deleted": true,
+            "id": "deleted",
+            "seq": 5,
+        }
+    ]
+}
+Long Polling
+The longpoll feed, probably most applicable for a browser, is a more efficient form of polling that waits for a change to occur before the response is sent. longpoll avoids the need to frequently poll CouchDB to discover nothing has changed!
+
+The request to the server will remain open until a change is made on the database and is subsequently transferred, and then the connection will close. This is low load for both server and client.
+
+The response is basically the same JSON as is sent for the normal feed.
+
+Because the wait for a change can be significant you can set a timeout before the connection is automatically closed (the timeout argument). You can also set a heartbeat interval (using the heartbeat query argument), which sends a newline to keep the connection active.
+
+Continuous
+Continually polling the CouchDB server is not ideal - setting up new HTTP connections just to tell the client that nothing happened puts unnecessary strain on CouchDB.
+
+A continuous feed stays open and connected to the database until explicitly closed and changes are sent to the client as they happen, i.e. in near real-time.
+
+As with the longpoll feed type you can set both the timeout and heartbeat intervals to ensure that the connection is kept open for new changes and updates.
+
+The continuous feed’s response is a little different than the other feed types to simplify the job of the client - each line of the response is either empty or a JSON object representing a single change, as found in the normal feed’s results.
+
+GET /somedatabase/_changes?feed=continuous HTTP/1.1
+{"seq":1,"id":"fresh","changes":[{"rev":"1-967a00dff5e02add41819138abb3284d"}]}
+{"seq":3,"id":"updated","changes":[{"rev":"2-7051cbe5c8faecd085a3fa619e6e6337"}]}
+{"seq":5,"id":"deleted","changes":[{"rev":"2-eec205a9d413992850a6e32678485900"}],"deleted":true}
+... tum tee tum ...
+{"seq":6,"id":"updated","changes":[{"rev":"3-825cb35de44c433bfb2df415563a19de"}]}
+Obviously, ... tum tee tum ... does not appear in the actual response, but represents a long pause before the change with seq 6 occurred.
+
+Authentication:
+4 Types of authentication
+We are using Basic Authentication
+1) Basic authentication (RFC 2617) is a quick and simple way to authenticate with CouchDB. The main drawback is the need to send user credentials with each request which may be insecure and could hurt operation performance (since CouchDB must compute password hash with every request):
+
+2) Cookie Authentication
+For cookie authentication (RFC 2109) CouchDB generates a token that the client can use for the next few requests to CouchDB. Tokens are valid until a timeout. When CouchDB sees a valid token in a subsequent request, it will authenticate user by this token without requesting the password again. By default, cookies are valid for 10 minutes, but it’s adjustable. Also it’s possible to make cookies persistent
+To obtain the first token and thus authenticate a user for the first time, the username and password must be sent to the _session API.
+
+/_session
+POST /_session
+Initiates new session for specified user credentials by providing Cookie value.
+GET /_session
+Returns complete information about authenticated user. This information contains User Context Object, authentication method and available ones and authentication database.
+
+DELETE /_session
+Closes user’s session.
+
+
+
+3)Proxy Authentication
+Proxy authentication is very useful in case your application already uses some external authentication service and you don’t want to duplicate users and their roles in CouchDB.
+
+This authentication method allows creation of a User Context Object for remotely authenticated user. By default, the client just need to pass specific headers to CouchDB with related request:
+
+X-Auth-CouchDB-UserName: username;
+X-Auth-CouchDB-Roles: list of user roles separated by a comma (,);
+X-Auth-CouchDB-Token: authentication token. Optional, but strongly recommended to force token be required to prevent requests from untrusted sources.
+Request:
+Note that you don’t need to request session to be authenticated by this method if all required HTTP headers are provided.
+
+
+4) OAuth Authentication
+CouchDB supports OAuth 1.0 authentication (RFC 5849). OAuth provides a method for clients to access server resources without sharing real credentials (username and password).
+
+First, configure oauth, by setting consumer and token with their secrets and binding token to real CouchDB username.
+
+Probably, it’s not good idea to work with plain curl, let use some scripting language like Python:
+
+
+Get the list of admins in your couch
+http://inpun1d150030.mwhglobal.com:5984/_config/admins
+
+LOcal Docs:
+https://pouchdb.com/guides/local-documents.html
+http://docs.couchdb.org/en/1.6.1/api/local.html
+
+Replication
+The source and a target fields indicate the databases that documents will be copied from and to, respectively. Use just the name for a local database, or the full URL for a remote database. A local-to-remote replication is called a push, and remote-to-local is called a pull. Local-to-local or even remote-to-remote are also allowed, but rarer. 
+https://pouchdb.com/2015/04/05/filtered-replication.html
+https://wiki.apache.org/couchdb/Purge_Documents
+https://pouchdb.com/guides/replication.html
+
+
+
+8.            Example of views from mySite + write 1-2 more complex views.
+http://inpun1d150030.mwhglobal.com:5984/_utils/database.html?issuetrackerdb_sprint09_acc_test/_design%2FappViews%2F_view%2FsimpleViewExample
+ "simpleViewExample": {
+           "map": "function(doc) { if (doc.docType && doc.docType === 'Site') { emit(doc._id,doc.siteName); } }"
+       }
+	   
+http://inpun1d150030.mwhglobal.com:5984/_utils/database.html?issuetrackerdb_sprint09_acc_test/_design%2FreportViews%2F_view%2FgetContractorWiseClosedIssues
+  "getContractorWiseClosedIssues": {
+           "map": "function(doc) {\n  if(doc.docType===\"Issue\" && doc.assignedToContractor && doc.status===\"Closed\"){\n      var lastUpdatedDate =   new Date(doc.lastUpdatedTimestamp);\n      var intlastUpdatedDate = parseInt(lastUpdatedDate.getFullYear() + (\"0\"+(lastUpdatedDate.getMonth())).slice(-2),10);\n      emit([doc.projectId,intlastUpdatedDate,doc.assignedToContractor],1);\n   }\n}",
+           "reduce": "_sum"
+       },
+	   
+	   
+	   
+
+http://inpun1d150030.mwhglobal.com:5984/_utils/database.html?issuetrackerdb_sprint09_acc_test/_design%2FappViews%2F_view%2FgetIssuesByMainFilter
+ "getIssuesByMainFilter": {
+           "map": "function(doc) { if(doc.docType === 'Issue'){ emit([doc.siteId, doc.projectId, doc.drawingId], {_id: doc._id,_rev: doc._rev,createdBy: doc.createdBy,description: doc.description, projectId: doc.projectId,siteId: doc.siteId,drawingId: doc.drawingId,positionX: doc.positionX,positionY: doc.positionY,status: doc.status,level: doc.level,space: doc.space,category: doc.category,assignedTo: doc.assignedTo,createdTimestamp: doc.createdTimestamp,dueDate: doc.dueDate,issueId: doc.issueId});  } }"
+       },
+
+
+
+http://inpun1d150030.mwhglobal.com:5984/_utils/database.html?issuetrackerdb_sprint09_acc_test/_design/reportViews/_view/getCategoryWisePreviousOpenIssuesDetails
+  "getCategoryWisePreviousOpenIssuesDetails": {
+           "map": "function(doc) {\n   if(doc.docType===\"Issue\" && (doc.status===\"Closed\" || doc.status===\"Resolved\")){\n var createdDate = new Date(doc.createdTimestamp);\n var resolvedTS = new Date(doc.resolvedTimestamp);\n     /*First day of the resolved month*/  var resolvedDate = new Date(resolvedTS.getFullYear(), resolvedTS.getMonth(),1); \n  var intResolvedMonthYear = parseInt(resolvedDate.getFullYear() + (\"0\"+(resolvedDate.getMonth())).slice(-2),10);\n       var intCreatedMonthYear = parseInt(createdDate.getFullYear() + (\"0\"+(createdDate.getMonth())).slice(-2),10);\n        \n     if(intResolvedMonthYear >= intCreatedMonthYear){ \n         emit([doc.projectId,doc.category, intCreatedMonthYear,intResolvedMonthYear,doc.status],1);}\n   }\n}",
+           "reduce": "_count"
+       }
+
+
+

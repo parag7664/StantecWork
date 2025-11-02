@@ -1,0 +1,52 @@
+function (doc, req) {
+	var allowAccess = false;
+	var authorizationObject = [];
+	for (index = 0; index < req.userCtx.roles.length; index++) {
+		var object = {};
+		var roleNameArr = req.userCtx.roles[index].split('|');
+		object.siteId = roleNameArr[0];
+		object.role = roleNameArr[1];
+		object.projects = roleNameArr[2].split(',');
+		authorizationObject.push(object);
+	}
+	if (doc.docType) {
+		switch (doc.docType) {
+		case 'Issue':
+		case 'IssueAttachment':
+		case 'SiteObs':
+		case 'SiteObsAttachment':
+		case 'IssueAttachment_Deleted':
+		case 'SiteObsAttachment_Deleted':
+		case 'Drawing':
+		case 'Project':
+			var docAccessAuthorized = false;
+			if (doc.siteId) {
+				for (var authObjIndex = 0; authObjIndex < authorizationObject.length; authObjIndex++) {
+					if (doc.siteId === authorizationObject[authObjIndex].siteId && (authorizationObject[authObjIndex].projects.indexOf('*') > -1 || authorizationObject[authObjIndex].projects.indexOf(doc.projectId) > -1 || (doc.docType === 'Project' && authorizationObject[authObjIndex].projects.indexOf(doc._id) > -1))) {
+						docAccessAuthorized = true;
+						break;
+					}
+				}
+			}
+			if (docAccessAuthorized) {
+				allowAccess = true;
+			}
+			break;
+		case 'Site':
+			for (var index = 0; index < authorizationObject.length; index++) {
+				if (authorizationObject[index].siteId === doc._id) {
+					allowAccess = true;
+				}
+			}
+			break;
+		default:
+			allowAccess = false;
+			break;
+		}
+	}
+	if (doc._id.indexOf('_design') > -1 || doc._id.indexOf('metadata_') > -1) {
+		allowAccess = true;
+	}
+	log('docType: ' + doc.docType + ', doc._id: ' + doc._id + ',  allowAccess: ' + allowAccess);
+	return allowAccess;
+}
